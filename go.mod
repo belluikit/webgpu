@@ -3,7 +3,7 @@ module github.com/belluikit/webgpu
 go 1.25
 
 require (
-	github.com/belluikit/webgpu/libs-android v0.0.0-20261111082704-bbaa548a1d45
+	github.com/belluikit/webgpu/libs-android v0.0.0-20261213033234-95c5194a77d8
 	github.com/belluikit/webgpu/libs-darwin v0.0.0-20261111082641-092cb90d718e
 	github.com/belluikit/webgpu/libs-ios v0.0.0-20261111082643-f4adf07a4281
 	github.com/belluikit/webgpu/libs-linux v0.0.0-20261111082701-57a52ab65675
