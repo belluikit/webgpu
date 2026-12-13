@@ -4,18 +4,7 @@ package wgpu
 
 import (
 	"errors"
-
-	_ "github.com/belluikit/webgpu/libs-android"
-
-	_ "github.com/belluikit/webgpu/libs-darwin"
-
-	_ "github.com/belluikit/webgpu/libs-ios"
-
-	_ "github.com/belluikit/webgpu/libs-linux"
-
 	"runtime"
-
-	_ "github.com/belluikit/webgpu/libs-windows"
 )
 
 /*
@@ -39,6 +28,8 @@ import (
 #cgo darwin,!ios,arm64 CFLAGS: -I${SRCDIR}/lib/darwin/arm64
 // wgpu-native needs Foundation on iOS too, and the darwin tag matches ios (#26).
 #cgo darwin            LDFLAGS: -framework Foundation
+// On macOS libs-darwin names these. iOS does not import it (#39).
+#cgo ios               LDFLAGS: -framework Metal -framework QuartzCore
 
 // Windows
 #cgo windows,amd64 CFLAGS: -I${SRCDIR}/lib/windows/amd64
