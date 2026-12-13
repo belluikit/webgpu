@@ -117,6 +117,34 @@ func gowebgpu_request_device_callback_go(status C.WGPURequestDeviceStatus, devic
 	}
 }
 
+// newDeviceExtras is the wgpu-native part of a device descriptor, in C memory
+// for freeDeviceExtras to free, or nil when the descriptor asks for none of it.
+func newDeviceExtras(descriptor *DeviceDescriptor) *C.WGPUDeviceExtras {
+	if descriptor.TracePath == "" && descriptor.MemoryHints == MemoryHintsUndefined {
+		return nil
+	}
+
+	extras := callocOne[C.WGPUDeviceExtras]()
+	extras.chain.sType = C.WGPUSType_DeviceExtras
+
+	if descriptor.TracePath != "" {
+		extras.tracePath.data = C.CString(descriptor.TracePath)
+		extras.tracePath.length = C.WGPU_STRLEN
+	}
+
+	extras.memoryHints = C.WGPUMemoryHints(descriptor.MemoryHints)
+	extras.suballocatedDeviceMemoryBlockSizeStart = C.uint64_t(descriptor.SuballocatedDeviceMemoryBlockSizeStart)
+	extras.suballocatedDeviceMemoryBlockSizeEnd = C.uint64_t(descriptor.SuballocatedDeviceMemoryBlockSizeEnd)
+	return extras
+}
+
+func freeDeviceExtras(extras *C.WGPUDeviceExtras) {
+	if extras.tracePath.data != nil {
+		free(extras.tracePath.data)
+	}
+	free(extras)
+}
+
 func (g *Adapter) RequestDevice(descriptor *DeviceDescriptor) (*Device, error) {
 	var desc *C.WGPUDeviceDescriptor = nil
 
@@ -197,19 +225,8 @@ func (g *Adapter) RequestDevice(descriptor *DeviceDescriptor) (*Device, error) {
 			desc.requiredLimits.nextInChain = (*C.WGPUChainedStruct)(unsafe.Pointer(nativeLimits))
 		}
 
-		if descriptor.TracePath != "" {
-			deviceExtras := callocOne[C.WGPUDeviceExtras]()
-			defer free(deviceExtras)
-
-			deviceExtras.chain.next = nil
-			deviceExtras.chain.sType = C.WGPUSType_DeviceExtras
-
-			tracePath := C.CString(descriptor.TracePath)
-			defer free(tracePath)
-
-			deviceExtras.tracePath.data = tracePath
-			deviceExtras.tracePath.length = C.WGPU_STRLEN
-
+		if deviceExtras := newDeviceExtras(descriptor); deviceExtras != nil {
+			defer freeDeviceExtras(deviceExtras)
 			desc.nextInChain = (*C.WGPUChainedStruct)(unsafe.Pointer(deviceExtras))
 		}
 	}

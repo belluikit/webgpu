@@ -1057,6 +1057,28 @@ func (v MapMode) String() string {
 	}
 }
 
+type MemoryHints uint32
+
+const MemoryHintsUndefined MemoryHints = 0x00000000
+const MemoryHintsPerformance MemoryHints = 0x00000001
+const MemoryHintsMemoryUsage MemoryHints = 0x00000002
+const MemoryHintsManual MemoryHints = 0x00000003
+
+func (v MemoryHints) String() string {
+	switch v {
+	case MemoryHintsUndefined:
+		return "undefined"
+	case MemoryHintsPerformance:
+		return "performance"
+	case MemoryHintsMemoryUsage:
+		return "memory-usage"
+	case MemoryHintsManual:
+		return "manual"
+	default:
+		return ""
+	}
+}
+
 type MipmapFilterMode uint32
 
 const MipmapFilterModeUndefined MipmapFilterMode = 0x00000000
