@@ -30,7 +30,8 @@ are served from this repository: `go.mod` requires
 `github.com/belluikit/webgpu/libs-{android,darwin,ios,linux,windows}` from its
 `libs-*` branches. The darwin and linux branches hold upstream's
 wgpu-native archives with only the sections above removed; their module paths
-and license notices differ too.
+and license notices differ too. A binary includes, and its build record
+(`go version -m`) lists, only its own platform's module.
 
 The full list of changes, and the copyright on them, is in [NOTICE](NOTICE).
 This fork is licensed under the Apache License 2.0, like upstream ([LICENSE](LICENSE)).
