@@ -28,6 +28,13 @@ main branch):
   a GNU-ABI (gnullvm) build, libs-windows/arm64/libwgpu_native.a, which the
   llvm-mingw toolchain used by cgo on windows/arm64 can link. It is built by
   the added workflow .github/workflows/build-wgpu-windows-arm64.yml.
+- libs-android branch: the four libraries are built from the same wgpu-native
+  release with patches/wgpu-native-memory-hints.patch applied, which is
+  wgpu-native's own unreleased change
+  https://github.com/gfx-rs/wgpu-native/pull/619. They are built by the added
+  workflow .github/workflows/build-wgpu-android.yml. The patch also changes
+  every wgpu/lib/*/*/wgpu.h, and DeviceDescriptor has the fields it adds
+  (MemoryHints and the two block sizes).
 - libs-windows branch: drops the 386 library (wgpu_native.lib, upstream's
   i686-pc-windows-msvc build), which cgo cannot link; windows/386 is not
   supported, and its headers under wgpu/lib/windows/386 are gone too.
@@ -39,10 +46,10 @@ main branch):
   On libs-windows the -exclude-symbols: linker directives Go refuses and the
   empty objects are removed too. The added tool cmd/striplibs does this.
 - update-wgpu.sh targets this repository instead of oliverbestmann's,
-  vendors the two slices above, and runs cmd/striplibs on every library.
+  vendors the slices above, and runs cmd/striplibs on every library.
 - README rewritten to describe this fork.
 
 The prebuilt static libraries on the libs-* branches are from wgpu-native
 (https://github.com/gfx-rs/wgpu-native), licensed MIT OR Apache-2.0. Apart
-from the two slices above they are upstream's release archives, with only
-what cmd/striplibs removes taken out.
+from the iOS Simulator, Android and windows/arm64 slices above they are
+upstream's release archives, with only what cmd/striplibs removes taken out.

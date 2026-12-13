@@ -123,6 +123,8 @@ package wgpu
 #cgo nocallback wgpuDeviceAddRef
 #cgo noescape wgpuDeviceCreateRenderBundleEncoder
 #cgo nocallback wgpuDeviceCreateRenderBundleEncoder
+#cgo noescape wgpuDeviceDestroy
+#cgo nocallback wgpuDeviceDestroy
 #cgo noescape wgpuDeviceGetFeatures
 #cgo nocallback wgpuDeviceGetFeatures
 #cgo noescape wgpuDeviceGetLimits

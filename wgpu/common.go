@@ -145,6 +145,21 @@ type DeviceDescriptor struct {
 	RequiredLimits     *Limits
 	DeviceLostCallback DeviceLostCallback
 	TracePath          string
+
+	// MemoryHints says how much GPU memory wgpu reserves at a time. By default
+	// (MemoryHintsPerformance) it reserves 64 MB blocks and larger, and a block
+	// goes back only once nothing in it is in use; MemoryHintsMemoryUsage
+	// starts at 4 MB.
+	//
+	// Today only the Android libraries act on it, and only with Vulkan: the
+	// other platforms' libraries ignore it until a wgpu-native release reads it
+	// (#40). Metal, OpenGL and browsers have no such blocks to size.
+	MemoryHints MemoryHints
+	// SuballocatedDeviceMemoryBlockSizeStart and ...End are the smallest and
+	// largest device memory block, in bytes, for MemoryHintsManual. wgpu keeps
+	// each between 4 and 256 MB, and uses half of it for memory the CPU sees.
+	SuballocatedDeviceMemoryBlockSizeStart uint64
+	SuballocatedDeviceMemoryBlockSizeEnd   uint64
 }
 
 // DeviceLostCallback is told of a device's loss, once, by the first

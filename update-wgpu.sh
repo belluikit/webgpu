@@ -11,6 +11,14 @@ set -ex -o pipefail
 # - windows/arm64 is a GNU-ABI build of the same release, made by
 #   .github/workflows/build-wgpu-windows-arm64.yml, which this script
 #   dispatches (upstream's slice is MSVC, which cgo cannot link);
+# - the Android libraries are the same release with
+#   patches/wgpu-native-memory-hints.patch, made by
+#   .github/workflows/build-wgpu-android.yml, which this script dispatches too.
+#   The patch is gfx-rs/wgpu-native#619, merged but not released (#40). It adds
+#   fields to wgpu.h, so every platform's header gets it; the other platforms'
+#   libraries ignore them. Moving VERSION to a release that has it makes the
+#   patch fail to apply: then delete the patch, the workflow, fetch-android and
+#   patch-header;
 # - every library goes through cmd/striplibs, which removes the sections
 #   Go 1.27.4's cgo check refuses (#24).
 # See NOTICE.
@@ -23,14 +31,19 @@ set -ex -o pipefail
 #                       is pinned to the pushed commits either way.
 #   WINDOWS_ARM64_RUN   use the artifact of this finished workflow run
 #                       instead of dispatching a new one.
-#   WORKFLOW_REF        branch to dispatch the workflow on (default: the
+#   ANDROID_RUN         the same, for the Android workflow.
+#   SYSTEMS             vendor only these systems' libraries, e.g. "android";
+#                       the headers are always updated for all.
+#   WORKFLOW_REF        branch to dispatch the workflows on (default: the
 #                       current branch, which must be pushed).
 
 VERSION="v29.0.1.1"
 
 ZIPS="releases-$VERSION"
 
-SYSTEMS="android darwin ios linux windows"
+SYSTEMS="${SYSTEMS:-android darwin ios linux windows}"
+
+PATCH="patches/wgpu-native-memory-hints.patch"
 
 REPO="belluikit/webgpu"
 
@@ -108,6 +121,54 @@ function fetch-windows-arm64 {
   fi
 }
 
+# replace upstream's Android libraries in $ZIPS/zips with the patched builds of
+# $VERSION, dispatching the workflow unless ANDROID_RUN names a finished run.
+function fetch-android {
+  local SHA
+  SHA=$(shasum -a 256 "$PATCH" | cut -d' ' -f1)
+
+  local RUN="${ANDROID_RUN:-}"
+  local ZIP
+  for ZIP in android-aarch64 android-x86_64 android-armv7 android-i686 ; do
+    local DIR="$ZIPS/zips/$ZIP/lib"
+    if [[ "$(cat "$DIR/PATCH_SHA256" 2>/dev/null)" = "$SHA" ]] ; then
+      continue
+    fi
+
+    if [[ -z "$RUN" ]] ; then
+      local REF="${WORKFLOW_REF:-$(git branch --show-current)}"
+      local URL
+      URL=$(gh workflow run build-wgpu-android.yml -R "$REPO" --ref "$REF" -f wgpu_native_ref="$VERSION" | tail -1)
+      RUN="${URL##*/}"
+      if ! [[ "$RUN" =~ ^[0-9]+$ ]] ; then
+        echo "could not read the dispatched run from: $URL" >&2
+        exit 1
+      fi
+      gh run watch "$RUN" -R "$REPO" --exit-status
+    fi
+
+    rm -rf "$DIR"
+    mkdir -p "$DIR"
+    gh run download "$RUN" -R "$REPO" -n "wgpu-$ZIP" -D "$DIR"
+
+    if [[ "$(cat "$DIR/WGPU_NATIVE_REF")" != "$VERSION" || "$(cat "$DIR/PATCH_SHA256")" != "$SHA" ]] ; then
+      echo "run $RUN's $ZIP is not $VERSION with this $PATCH" >&2
+      exit 1
+    fi
+  done
+}
+
+# apply $PATCH's change to the wgpu.h in a directory under wgpu/lib.
+function patch-header() {
+  local DIR="$1"
+  git apply -p2 --directory="$DIR" --include="$DIR/wgpu.h" "$PATCH"
+  # git apply succeeds without doing anything when no file matches
+  if ! awk '/WGPUMemoryHints memoryHints;/ { found = 1 } END { exit !found }' "$DIR/wgpu.h" ; then
+    echo "$PATCH did not change $DIR/wgpu.h" >&2
+    exit 1
+  fi
+}
+
 # create the libs repository and fetch latest branches
 function fetch-libs-repository {
   mkdir -p libs
@@ -145,6 +206,7 @@ function copy-headers() {
   for H in $ZIPS/zips/"$ZIP"/include/webgpu/*.h ; do
     sed 's/\r$//' "$H" > "$DIR/$(basename "$H")"
   done
+  patch-header "$DIR"
   git add "$DIR"
 }
 
@@ -162,6 +224,10 @@ function copy-to-target() {
     copy-headers "$ZIP" "wgpu/lib/$TARGET/$ARCH"
   fi
 
+  if [[ " $SYSTEMS " != *" $TARGET "* ]] ; then
+    return
+  fi
+
   # switch to the correct library branch
   git -C libs/repo switch "libs-$TARGET"
 
@@ -172,8 +238,12 @@ function copy-to-target() {
   git -C libs/repo add libs-"$TARGET"/"$ARCH"
 
   # commit the file if something has changed
+  local NOTE=""
+  if [[ "$TARGET" = android ]] ; then
+    NOTE="with $PATCH"
+  fi
   if [ -n "$(git -C libs/repo status --porcelain)" ] ; then
-    git -C libs/repo commit -m "update library to $VERSION"
+    git -C libs/repo commit -m "update library to $VERSION${NOTE:+, $NOTE}"
   fi
 }
 
@@ -240,7 +310,13 @@ EOF2
 
 download-and-extract
 
-fetch-windows-arm64
+if [[ " $SYSTEMS " = *" windows "* ]] ; then
+  fetch-windows-arm64
+fi
+
+if [[ " $SYSTEMS " = *" android "* ]] ; then
+  fetch-android
+fi
 
 go build -o $ZIPS/striplibs ./cmd/striplibs
 

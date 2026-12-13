@@ -1,0 +1,118 @@
+name: Build wgpu-native (android, memory hints)
+
+# wgpu-native v29.0.1.1 always reserves GPU memory in 64 to 256 MB blocks, which
+# cost an Android app ~137 MB it did not use (#40). Upstream lets the app choose
+# since gfx-rs/wgpu-native#619, but no release has that yet, so this job builds
+# the four Android slices of the release with that change applied, from
+# patches/wgpu-native-memory-hints.patch. The Rust version, the NDK and the API
+# level are the ones upstream's release build uses (its .github/workflows/cd.yml):
+# the patch is meant to be the only difference.
+#
+# When update-wgpu.sh moves to a release that has #619, delete this workflow and
+# the patch: the Android slices come from upstream again.
+#
+# update-wgpu.sh dispatches it with the release it is vendoring and copies the
+# artifacts to libs-android/. Each records the release it was built from in
+# WGPU_NATIVE_REF and the patch's SHA-256 in PATCH_SHA256, which the script
+# checks. A pull request that changes the patch or this file builds it too, for
+# the VERSION in update-wgpu.sh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      wgpu_native_ref:
+        description: >-
+          wgpu-native release tag to build, e.g. v29.0.1.1. Must match the
+          release the libs-* branches and the headers under wgpu/lib/ are
+          vendored from: a mismatch is an ABI break.
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - patches/**
+      - .github/workflows/build-wgpu-android.yml
+
+permissions:
+  contents: read
+
+env:
+  # upstream's cd.yml at v29.0.1.1; 1.91 was 1.91.1 when it ran, as the
+  # libraries themselves say. It wins over wgpu-native's rust-toolchain.toml.
+  RUSTUP_TOOLCHAIN: "1.91.1"
+  NDK_VERSION: r29
+
+jobs:
+  build-wgpu:
+    name: build - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: android-aarch64, target: aarch64-linux-android,   clang: aarch64-linux-android21 }
+          - { name: android-x86_64,  target: x86_64-linux-android,    clang: x86_64-linux-android21 }
+          - { name: android-armv7,   target: armv7-linux-androideabi, clang: armv7a-linux-androideabi21 }
+          - { name: android-i686,    target: i686-linux-android,      clang: i686-linux-android21 }
+    env:
+      TARGET: ${{ matrix.target }}
+      CLANG_TARGET: ${{ matrix.clang }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pick the release
+        env:
+          INPUT_REF: ${{ inputs.wgpu_native_ref }}
+        run: |
+          set -ex
+          REF="${INPUT_REF:-$(sed -n 's/^VERSION="\(.*\)"$/\1/p' update-wgpu.sh)}"
+          [[ "$REF" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "not a release tag: '$REF'" >&2; exit 1; }
+          echo "WGPU_NATIVE_REF=$REF" >> "$GITHUB_ENV"
+          # upstream bakes the tag in, for wgpuGetVersion
+          echo "WGPU_NATIVE_VERSION=$REF" >> "$GITHUB_ENV"
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+
+      - name: Install the Android NDK
+        run: |
+          set -ex
+          curl -sSfLo ndk.zip "https://dl.google.com/android/repository/android-ndk-$NDK_VERSION-linux.zip"
+          unzip -q ndk.zip -d "$RUNNER_TEMP"
+          rm ndk.zip
+          NDK="$RUNNER_TEMP/android-ndk-$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
+          CC="$NDK/bin/$CLANG_TARGET-clang"
+          test -x "$CC"
+          T="${TARGET//-/_}"
+          {
+            echo "CC_$T=$CC"
+            echo "CXX_$T=$CC++"
+            echo "AR_$T=$NDK/bin/llvm-ar"
+            echo "CARGO_TARGET_${T^^}_LINKER=$CC"
+            echo "CLANG_PATH=$CC"
+            echo "BINDGEN_EXTRA_CLANG_ARGS=--target=$CLANG_TARGET --sysroot=$NDK/sysroot"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          set -ex
+          git clone --recursive --branch "$WGPU_NATIVE_REF" --depth 1 https://github.com/gfx-rs/wgpu-native.git wgpu-native
+          cd wgpu-native
+          git apply --verbose ../patches/wgpu-native-memory-hints.patch
+          cargo build --locked --release --target "$TARGET"
+
+      - name: Collect
+        run: |
+          set -ex
+          mkdir out
+          cp "wgpu-native/target/$TARGET/release/libwgpu_native.a" out/
+          printf '%s\n' "$WGPU_NATIVE_REF" > out/WGPU_NATIVE_REF
+          sha256sum patches/wgpu-native-memory-hints.patch | cut -d' ' -f1 > out/PATCH_SHA256
+          # built by the toolchain pinned above, not by wgpu-native's own
+          strings -a out/libwgpu_native.a | grep -F "rustc version $RUSTUP_TOOLCHAIN " | sort | uniq -c
+          ls -l out; cat out/WGPU_NATIVE_REF out/PATCH_SHA256
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wgpu-${{ matrix.name }}
+          path: out
+          if-no-files-found: error
