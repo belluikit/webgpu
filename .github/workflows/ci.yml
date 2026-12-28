@@ -117,5 +117,7 @@ jobs:
 
       # In Node, which has no GPU: only what needs none.
       - name: Test
-        run: go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run TestDeviceLost ./wgpu | tee test.log && grep -c '^--- PASS: TestDeviceLost' test.log
+        run: |
+          go test -v -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run TestDeviceLost ./wgpu | tee test.log
+          grep '^--- PASS: TestDeviceLost' test.log
         shell: bash
