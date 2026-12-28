@@ -15,6 +15,11 @@ func (g *Adapter) RequestDevice(descriptor *DeviceDescriptor) (*Device, error) {
 	if !ok || !device.Truthy() {
 		return nil, fmt.Errorf("no WebGPU device available")
 	}
+	var onLost DeviceLostCallback
+	if descriptor != nil {
+		onLost = descriptor.DeviceLostCallback
+	}
+	watchLoss(device, onLost)
 	return &Device{jsValue: device}, nil
 }
 
